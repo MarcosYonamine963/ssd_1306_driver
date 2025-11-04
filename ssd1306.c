@@ -1,4 +1,5 @@
 #include "ssd1306.h"
+#include "big_numbers.h"
 
 #define SSD1306_ADDRESS 0x78
 
@@ -105,6 +106,7 @@ static const char ASCII[][5] =
 ,{0x10, 0x08, 0x08, 0x10, 0x08} // 7e ?
 ,{0x78, 0x46, 0x41, 0x46, 0x78} // 7f ?
 };
+
 
 static i2c_write_data_array_t i2c_write_data_array = 0;
 
@@ -259,74 +261,551 @@ void ssd1306_print_buffer(uint8_t screen_buffer[][128])
     i2c_write_data_array(SSD1306_ADDRESS, data_arr, sizeof(data_arr));
 }// end print_buffer
 
-void ssd1306_update_buffer(Img_Type img, uint8_t img_num, uint8_t screen_buffer[][128])
+//void ssd1306_update_buffer(Img_Type img, uint8_t img_num, uint8_t screen_buffer[][128])
+//{
+//    uint8_t x_dir, y_dir, endx, endy;
+//
+//    uint16_t cnt;
+//
+//    if( (img.width+img.x_pos) > 128)
+//    {
+//        endx = 127;
+//    }
+//    else
+//    {
+//        endx = img.width+img.x_pos-1;
+//    }
+//
+//    if( (img.height+img.y_pos) > 8)
+//    {
+//        endy = 7;
+//    }
+//    else
+//    {
+//        endy = img.height+img.y_pos-1;
+//    }
+//
+//    cnt = 0;
+//
+//    for(y_dir = img.y_pos; y_dir <= endy; y_dir++)
+//    {
+//        for(x_dir = img.x_pos; x_dir <= endx; x_dir++)
+//        {
+//            cnt = (y_dir - img.y_pos) * img.width + x_dir - img.x_pos;
+//            screen_buffer[y_dir][x_dir] |= img.image[img_num][cnt];
+//        }
+//    }
+//}// end update_buffer
+
+//void ssd1306_update_str_buffer(uint8_t Ypos, uint8_t Xpos, char str[], uint8_t screen_buffer[][128])
+//{
+//    uint8_t i, j, cnt_col, cnt_row;
+//
+//    cnt_col = Xpos;
+//    cnt_row = Ypos;
+//    i = 0;
+//
+//    while(str[i])
+//    {
+//        if(cnt_row > 8) break;
+//
+//        for(j=0; j < 5; j++)
+//        {
+//            screen_buffer[cnt_row][cnt_col] = ASCII[str[i]-0x20][j];
+//            if((cnt_col+1) > 127)
+//            {
+//                if((cnt_row+1)>8)
+//                {
+//                    break;
+//                }
+//                else
+//                {
+//                    cnt_row++;
+//                    cnt_col = Xpos;
+//                }
+//            }
+//            else
+//            {
+//                cnt_col++;
+//            }
+//        }
+//        i++;
+//    }
+//}// end update_str_buffer
+
+
+void ssd1306_update_buffer_bit(Img_Type img, uint8_t img_num, uint8_t screen_buffer[][128])
 {
-    uint8_t x_dir, y_dir, endx, endy;
+    int endx, startx, x_dir;
+    int endy, starty, y_dir;
 
-    uint16_t cnt;
+    int y_offset, cnt_1,cnt_2;
 
-    if( (img.width+img.x_pos) > 128)
+    int buffer_height = 8;
+    int buffer_witdh = 128;
+    int start_img_byte =0;
+    int start_img_x, start_img_x_temp;
+    int bit_y_pos_byte =0;
+
+
+    // Working on the X dimentions
+
+    // Find endx
+    if(img.x_pos > buffer_witdh)
     {
-        endx = 127;
+        endx = buffer_witdh;
+    }
+    else if(img.x_pos < 1)
+    {
+        endx = 0;
     }
     else
     {
-        endx = img.width+img.x_pos-1;
+        endx = img.x_pos;
     }
 
-    if( (img.height+img.y_pos) > 8)
+    // Find startx
+    startx = img.x_pos - img.width;
+    if(startx > buffer_witdh)
     {
-        endy = 7;
+        startx = buffer_witdh;
+    }
+    else if (startx < 0)
+    {
+        startx = 0;
+    }
+
+    // Starting the picture x_location to start from
+    start_img_x = img.width - img.x_pos;
+    if(start_img_x < 0)
+    {
+        start_img_x = 0;
+    }
+
+    // Working on the Y dimensions
+    y_offset = img.y_pos % 8;
+    bit_y_pos_byte = img.y_pos / 8;
+    if(bit_y_pos_byte > buffer_height)
+    {
+        bit_y_pos_byte = buffer_height;
+    }
+
+    // Find endy
+    endy = buffer_height - bit_y_pos_byte + 1;
+    if(endy < 0)
+    {
+        endy = buffer_height;
     }
     else
     {
-        endy = img.height+img.y_pos-1;
+        endy = bit_y_pos_byte + 1;
     }
 
-    cnt = 0;
-
-    for(y_dir = img.y_pos; y_dir <= endy; y_dir++)
+    // Find starty
+    starty = img.y_pos / 8 - img.height;
+    if(starty > buffer_height)
     {
-        for(x_dir = img.x_pos; x_dir <= endx; x_dir++)
+        starty = buffer_height;
+    }
+    else if(starty < 0)
+    {
+        starty = 0;
+    }
+
+    // Starting the picture y_location to start from
+    start_img_byte = img.height - bit_y_pos_byte - 1;
+    if(start_img_byte < 0)
+    {
+        start_img_byte = -1;
+    }
+
+    // Running the display
+    for(y_dir = starty; y_dir < endy; y_dir++)
+    {
+        start_img_x_temp = start_img_x;
+        for(x_dir = startx; x_dir < endx; x_dir++)
         {
-            cnt = (y_dir - img.y_pos) * img.width + x_dir - img.x_pos;
-            screen_buffer[y_dir][x_dir] = img.image[img_num][cnt];
+            if(start_img_byte == -1)
+            {
+                cnt_1 = start_img_x;
+            }
+            else
+            {
+                cnt_1 = (start_img_byte)*img.width + start_img_x_temp;
+            }
+            cnt_2 = (start_img_byte + 1)*img.width + start_img_x_temp;
+            start_img_x_temp++;
+
+            //Start building the picture
+            if(start_img_byte == -1)
+            {
+                // beginning of the picture
+                screen_buffer[y_dir][x_dir] |= (img.image[img_num][cnt_2] << (y_offset));
+            }
+            else if (start_img_byte < img.height-1)
+            {
+                // inside the picture
+                screen_buffer[y_dir][x_dir] |= (img.image[img_num][cnt_2] << (y_offset)) | \
+                                              (img.image[img_num][cnt_1] >> (8-y_offset));
+            }
+            else
+            {
+                screen_buffer[y_dir][x_dir] |= (img.image[img_num][cnt_1] >> (8-y_offset));
+            }
+        }
+        start_img_byte++;
+    }
+
+}
+
+/**
+ * @brief Displays only 1 digit number.
+ */
+void ssd1306_update_big_nbr(uint8_t number, uint8_t x_pos, uint8_t y_pos, uint8_t screen_buffer[][128])
+{
+    x_pos += BIGNUMBERS_WIDTH;
+
+    int endx, startx, x_dir;
+    int endy, starty, y_dir;
+
+    int y_offset, cnt_1,cnt_2;
+
+    int buffer_height = 8;
+    int buffer_witdh = 128;
+    int start_img_byte =0;
+    int start_img_x, start_img_x_temp;
+    int bit_y_pos_byte =0;
+
+    const uint8_t *image = BigNumbers_Get_Bitmap(number);
+
+
+    // Working on the X dimentions
+
+    // Find endx
+    if(x_pos > buffer_witdh)
+    {
+        endx = buffer_witdh;
+    }
+    else if(x_pos < 1)
+    {
+        endx = 0;
+    }
+    else
+    {
+        endx = x_pos;
+    }
+
+    // Find startx
+    startx = x_pos - BIGNUMBERS_WIDTH;
+    if(startx > buffer_witdh)
+    {
+        startx = buffer_witdh;
+    }
+    else if (startx < 0)
+    {
+        startx = 0;
+    }
+
+    // Starting the picture x_location to start from
+    start_img_x = BIGNUMBERS_WIDTH - x_pos;
+    if(start_img_x < 0)
+    {
+        start_img_x = 0;
+    }
+
+    // Working on the Y dimensions
+    y_offset = y_pos % 8;
+    bit_y_pos_byte = y_pos / 8;
+    if(bit_y_pos_byte > buffer_height)
+    {
+        bit_y_pos_byte = buffer_height;
+    }
+
+    // Find endy
+    endy = buffer_height - bit_y_pos_byte + 1;
+    if(endy < 0)
+    {
+        endy = buffer_height;
+    }
+    else
+    {
+        endy = bit_y_pos_byte + 1;
+    }
+
+    // Find starty
+    starty = y_pos / 8 - BIGNUMBERS_HEIGHT;
+    if(starty > buffer_height)
+    {
+        starty = buffer_height;
+    }
+    else if(starty < 0)
+    {
+        starty = 0;
+    }
+
+    // Starting the picture y_location to start from
+    start_img_byte = BIGNUMBERS_HEIGHT - bit_y_pos_byte - 1;
+    if(start_img_byte < 0)
+    {
+        start_img_byte = -1;
+    }
+
+    // Running the display
+    for(y_dir = starty; y_dir < endy; y_dir++)
+    {
+        start_img_x_temp = start_img_x;
+        for(x_dir = startx; x_dir < endx; x_dir++)
+        {
+            if(start_img_byte == -1)
+            {
+                cnt_1 = start_img_x;
+            }
+            else
+            {
+                cnt_1 = (start_img_byte)*BIGNUMBERS_WIDTH + start_img_x_temp;
+            }
+            cnt_2 = (start_img_byte + 1)*BIGNUMBERS_WIDTH + start_img_x_temp;
+            start_img_x_temp++;
+
+            //Start building the picture
+            if(start_img_byte == -1)
+            {
+                // beginning of the picture
+                screen_buffer[y_dir][x_dir] |= (image[cnt_2] << (y_offset));
+            }
+            else if (start_img_byte < BIGNUMBERS_HEIGHT-1)
+            {
+                // inside the picture
+                screen_buffer[y_dir][x_dir] |= (image[cnt_2] << (y_offset)) | \
+                                              (image[cnt_1] >> (8-y_offset));
+            }
+            else
+            {
+                screen_buffer[y_dir][x_dir] |= (image[cnt_1] >> (8-y_offset));
+            }
+        }
+        start_img_byte++;
+    }
+
+}
+
+/**
+ * @brief Displays up to 10 digits number (0 to 4294967295)
+ */
+void ssd1306_update_big_nbrs(uint16_t number, uint8_t x_pos, uint8_t y_pos, uint8_t screen_buffer[][128])
+{
+    uint8_t digits[10];
+    uint8_t digits_len = 0;
+
+    for(uint8_t i = 0; i < 10; i++)
+    {
+        if(number < 10)
+        {
+            digits[i] = number;
+            digits_len++;
+            break;
+        }
+        else
+        {
+            digits[i] = number % 10;
+            digits_len++;
+            number /= 10;
         }
     }
-}// end update_buffer
 
-void ssd1306_update_str_buffer(uint8_t Ypos, uint8_t Xpos, char str[], uint8_t screen_buffer[][128])
+
+
+    for(uint8_t i = 0; i < digits_len; i++)
+    {
+        ssd1306_update_big_nbr(digits[digits_len - i - 1], x_pos+(i*BIGNUMBERS_WIDTH), y_pos, screen_buffer);
+    }
+}
+
+void ssd1306_update_str_buffer_bit(short Ypos, short Xpos, int text_space, char str[], unsigned char screen_buffer[][128])
 {
-    uint8_t i, j, cnt_col, cnt_row;
+    int i,j;
+    int x_dir, y_dir,startx, endx,endy,starty,cnt, cnt_1,cnt_3,y_offset;
+    int bit_y_pos_byte =0; // get the number of bytes
+    int start_img_x, start_img_x_temp;
+    int start_img_byte = 0; /// Variable to check from where getting the downlad
+    int buffer_height = 8;
+    int buffer_width = 127;
+    //int text_space =72;
+    int str_w,str_h,str_len;
 
-    cnt_col = Xpos;
-    cnt_row = Ypos;
-    i = 0;
-
+    // Get str dimension
+    i=0;
+    str_len=0;
     while(str[i])
     {
-        if(cnt_row > 8) break;
+        str_len++;
+        i++;
+    }
 
-        for(j=0; j < 5; j++)
+    str_len *= 5;
+    if(text_space == -1)
+    {
+        text_space = str_len;
+    }
+    else if(text_space>buffer_width)
+    {
+        text_space = buffer_width;
+    }
+    if(str_len>text_space)
+    {
+        str_w = text_space;
+    }
+    else
+    {
+        str_w = str_len;
+    }
+    str_h = str_len / text_space;
+    if(str_len % text_space)
+    {
+        str_h++;
+    }
+
+    // Find endx
+    if((Xpos)>buffer_width)
+    {
+        endx = buffer_width;
+    }
+    else if((Xpos)<1)
+    {
+        endx = 0;
+    }
+    else{
+        endx = Xpos;
+    }
+    //find startx
+    startx = Xpos-str_w;
+    if(startx > buffer_width)
+    {
+        startx = buffer_width;
+    }
+    else if(startx<0)
+    {
+        startx = 0;
+    }
+    // Starting x_location from the
+
+    start_img_x = str_w - Xpos;
+    if(start_img_x<0)
+    {
+        start_img_x = 0;
+    }
+
+
+    y_offset = Ypos % 8;
+
+    bit_y_pos_byte = Ypos/8;
+    if(Ypos%8)
+
+        endy =  bit_y_pos_byte +1;
+    if(endy> buffer_height)
+    {
+        endy = buffer_height;
+    }
+
+    start_img_byte =   str_h - bit_y_pos_byte -1;
+    starty = Ypos / 8 - str_h;
+
+
+    if(starty > buffer_height)
+    {
+        starty = buffer_height;
+    }
+    else if (starty < 0)
+    {
+        starty = 0;
+
+    }
+    else
+    {
+        //starty--;
+        start_img_byte = -1;
+    }
+
+    i=0;
+    for(y_dir = starty; y_dir<endy; y_dir++)
+    {
+        start_img_x_temp =start_img_x;
+        cnt=0;
+        for (x_dir= startx;x_dir < endx; x_dir ++)
         {
-            screen_buffer[cnt_row][cnt_col] = ASCII[str[i]-0x20][j];
-            if((cnt_col+1) > 127)
+            if(start_img_byte==-1)
             {
-                if((cnt_row+1)>8)
+                cnt_1 = start_img_x_temp;
+            }
+            else
+            {
+                cnt_1 =(start_img_byte)*str_w +start_img_x_temp;
+            }
+            cnt_3 =(start_img_byte+1)*str_w +start_img_x_temp;
+
+            //
+            if((cnt%5)==0)
+            {
+
+                for(j=0;j<5;j++)
+                {
+                    if((cnt_1+j) > (str_len))
+                    {
+                        break;
+                    }
+                    if(start_img_byte<0)
+                    {
+                        //Draw the beg of the pic
+                        screen_buffer[y_dir][x_dir] = (ASCII[str[cnt_1/5]-32][j]<<(y_offset));
+                    }
+                    else if(start_img_byte<str_h-1)
+                    {
+
+                        if(cnt_3 <= str_len)
+                        {
+                            screen_buffer[y_dir][x_dir] = (ASCII[str[cnt_3/5]-32][j]<<( y_offset)) | (ASCII[str[cnt_1/5]-32][j]>>(8- y_offset)) ;
+                        }
+                        else
+                        {
+                            screen_buffer[y_dir][x_dir] = (ASCII[str[cnt_1/5]-32][j]>>(8- y_offset)) ;
+                        }
+                    }
+                    else
+                    {
+                        //Draw the end of the pic
+
+                        screen_buffer[y_dir][x_dir] = (ASCII[str[cnt_1/5]-32][j]>> (8-y_offset));
+
+
+                    }
+                    start_img_x_temp++;
+                    cnt++;
+                    x_dir++;
+                    if(x_dir >= endx)
+                    {
+                        break;
+                    }
+                }
+
+                x_dir--;
+
+                if(cnt_1 > str_len)
                 {
                     break;
-                }
-                else
-                {
-                    cnt_row++;
-                    cnt_col = Xpos;
                 }
             }
             else
             {
-                cnt_col++;
+                start_img_x_temp++;
+                cnt++;
             }
+
+
         }
-        i++;
+        start_img_byte++;
     }
-}// end update_str_buffer
+    //}
+
+}
+
+
